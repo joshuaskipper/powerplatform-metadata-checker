@@ -463,7 +463,7 @@ Console.ResetColor();
 Console.WriteLine("------------------------------------");
 
 string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
-string filepath = Path.Combine(desktop, "WipperTEST.html");
+string filepath = Path.Combine(desktop, $"{targetSolutionUniqueName}-EngineeringReview.html");
 
 
 
