@@ -1,13 +1,9 @@
-﻿using Microsoft.Identity.Client;
-using Microsoft.PowerPlatform.Dataverse.Client;
+﻿using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
-using System.Net;
+using System.Data.Common;
 using System.Text;
 
 
@@ -469,6 +465,16 @@ Console.WriteLine("------------------------------------");
 string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
 string filepath = Path.Combine(desktop, "WipperTEST.html");
 
+
+
+
+
+int errorCount = Reports.Count(r => r.Severity == Severity.Error);
+int warningCount = Reports.Count(r => r.Severity == Severity.Warning);
+int infoCount = Reports.Count(r => r.Severity == Severity.Info);
+
+var orderedReport = Reports.OrderBy(x => x.Severity);
+
 StringBuilder htmlOutput = new StringBuilder();
 //string enc(string? s) => WebUtility.HtmlEncode(s ?? "—");
 
@@ -476,82 +482,188 @@ htmlOutput.Append($$"""
     <head>
       <title>{{targetSolutionUniqueName}} Engineering Review</title>
       <style>
-        body {
-          font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        }
+      body {
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        color: #1f2937;
+        background: #e5e7eb;
+        margin: 0;
+        padding: 20px 0;
+      }
 
-        .header {
-          color: darkslategrey;
-          font-weight: bold;
-          font-size: 26px;  
-          line-height: 0;
-        }
+      .reportContainer {
+        max-width: 900px;
+        margin: 0 auto;
+        background: #ffffff;
+        padding: 24px 28px;
+        border-radius: 4px;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+      }
 
-        .headerBody {
-          color: darkslategrey;
-          font-weight: bold;
-          font-size: 18px;  
-          padding-right: 12px;
-        }
+      .reportTitle {
+        margin: 0 0 14px 0;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #cbd5e1;
+        color: #1e293b;
+        font-size: 24px;
+        font-weight: 700;
+      }
 
-        .divCard {
-          padding: 12px 15px;
-          border: 1px solid rgba(47, 79, 79, 0.452);
-        }
+      .summaryTable {
+        border-collapse: collapse;
+        margin-bottom: 14px;
+        font-size: 14px;
+      }
 
-        .cardTopRow {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: 4px;
-        }
+      .summaryTable td {
+        padding: 3px 14px 3px 0;
+        vertical-align: top;
+      }
 
-        .objName {
-          font-weight: bold;
-          font-size: 16px;
-        }
+      .summaryTableLabel {
+        color: #4b5563;
+        font-weight: 600;
+      }
 
-        .objLogicalName {
-          font-weight: lighter;
-          color: rgb(81, 93, 104);
-          font-size: 16px;
-        }
+      .summaryTableValue {
+        color: #111827;
+        font-weight: 600;
+      }
 
-        .objType {
-          background-color: rgba(211, 211, 211, 0.582);
-          font-weight: 600;
-          font-size: 12px;
-          padding: 4px 8px;
-          text-transform: uppercase;
-        }
+      .summaryBar {
+        display: flex;
+        gap: 18px;
+        padding: 8px 12px;
+        margin-bottom: 16px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 3px;
+        font-size: 13px;
+        font-weight: 600;
+      }
 
-        .objStatus {
-          font-weight: 600;
-          color: rgb(177, 38, 38);
-          font-size: 15px;
-          line-height: 1.4;
-        }
-      </style>
+      .sumError { color: #dc2626; }
+      .sumWarn  { color: #b45309; }
+      .sumInfo  { color: #111827; }
+      .sumMeta  { color: #4b5563; margin-left: auto; font-weight: 500; }
+
+      .divCard {
+        padding: 11px 14px;
+        margin-bottom: 10px;
+        border: 1px solid #d1d5db;
+        border-radius: 3px;
+        background: #ffffff;
+      }
+
+      .cardTopRow {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 4px;
+      }
+
+      .objName {
+        font-weight: 700;
+        font-size: 15px;
+        color: #111827;
+      }
+
+      .objLogicalName {
+        font-weight: 400;
+        color: #6b7280;
+        font-size: 14px;
+      }
+
+      .objType {
+        background-color: #f1f5f9;
+        color: #334155;
+        font-weight: 600;
+        font-size: 11px;
+        padding: 3px 7px;
+        border-radius: 2px;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+      }
+
+      .objStatus {
+        font-weight: 600;
+        font-size: 14px;
+        line-height: 1.4;
+      }
+
+      .columnTable {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+        margin-top: 10px;
+        font-size: 13px;
+      }
+
+      .columnTable thead {
+        background-color: #f8fafc;
+      }
+
+      .columnTable th {
+        font-weight: 600;
+        color: #1f2937;
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid #dc2626;
+      }
+
+      .columnTable td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid #e5e7eb;
+      }
+
+      .columnTable tbody tr:last-child td {
+        border-bottom: none;
+      }
+    </style>
     </head>
     <body>
+      <div class="reportContainer">
+        <h1 class="reportTitle">Engineering Review</h1>
 
-      <hr style="border: 2px solid darkslategrey;">
-      <h1 class="header">Engineering Review</h1>
+        <table class="summaryTable">
+          <tr><td class="summaryTableLabel">Name:</td><td class="summaryTableValue">{{friendlyName}}</td></tr>
+          <tr><td class="summaryTableLabel">Logical Name:</td><td class="summaryTableValue">{{targetSolutionUniqueName}}</td></tr>
+          <tr><td class="summaryTableLabel">Version:</td><td class="summaryTableValue">{{version}}</td></tr>
+          <tr><td class="summaryTableLabel">Description:</td><td class="summaryTableValue">{{description}}</td></tr>
+        </table>
 
-      <table>
-        <tr><td class="headerBody">Name:</td><td>{{friendlyName}}</td></tr>
-        <tr><td class="headerBody">LogicalName:</td><td>{{targetSolutionUniqueName}}</td></tr>
-        <tr><td class="headerBody">Version:</td><td>{{version}}</td></tr>
-        <tr><td class="headerBody">Description:</td><td>{{description}}</td></tr>
-      </table>
+        <div class="summaryBar">
+          <span class="sumError">{{errorCount}} Error(s)</span>
+          <span class="sumWarn">{{warningCount}} Warning(s)</span>
+          <span class="sumInfo">{{infoCount}} Info</span>
+          <span class="sumMeta">{{Reports.Count}} Finding(s)</span>
+        </div>
 
-      <hr style="border: 2px solid darkslategrey;">   
+      <hr style="border: 1px solid #cbd5e1;">   
     """);
 
-foreach (var item in Reports)
+string severityColor;
+
+foreach (var item in orderedReport)
 {
+    switch (item.Severity)
+    {
+        case Severity.Error:
+            severityColor = "#dc2626";
+            break;
+        case Severity.Info:
+            severityColor = "#111827";
+            break;
+        case Severity.Warning:
+            severityColor = "#b45309";
+            break;
+        default:
+            severityColor = "#b45309";
+            break;
+    }
+
     htmlOutput.Append($$"""
-        <div class="divCard">
+        <div class="divCard" style="border-left: 1px solid {{severityColor}};">
           <div class="cardTopRow">
             <div>
               <span class="objName">{{item.Name}}</span> 
@@ -559,13 +671,47 @@ foreach (var item in Reports)
             </div>
             <span class="objType">{{item.ComponentValue}}</span>
           </div>
-          <div class="objStatus">{{item.Fix}}</div>
-          <div class="objStatus">Severity: {{item.Severity.ToString()}}</div>
+          <div class="objStatus" style="color: {{severityColor}};">Fix: {{item.Fix}}</div>
+          <div class="objStatus" style="color: {{severityColor}};">Severity: {{item.Severity.ToString()}}</div>
+        <div style="margin-bottom: 4px;">
         </div>
         """);
-}
-htmlOutput.Append("</body></html>");
 
+    if (item.ColumnReport.Count > 0)
+    {
+        htmlOutput.Append($"""
+                        <table class="columnTable">
+              <thead >
+                <tr>
+                  <th style="border-bottom: 1px solid {severityColor};">Column</th>
+                  <th style="border-bottom: 1px solid {severityColor};">Action Required</th>
+                </tr>
+              </thead>
+              <tbody>
+            """);
+
+        foreach (var column in item.ColumnReport)
+        {
+            htmlOutput.Append($"""
+                <tr>
+                  <td>{column.Name}</td>
+                  <td class="actionText" style="color: {severityColor};">{column.Fix}</td>
+                </tr>
+            """);
+        }
+        htmlOutput.Append($"""
+              </tbody>
+            </table>
+            """);
+    }
+
+    htmlOutput.Append("""
+    </div>
+    <hr style="border: 0px;">
+    """);
+}
+
+htmlOutput.Append("</div></body></html>");
 
 File.WriteAllText(filepath, htmlOutput.ToString(), Encoding.UTF8);
 
