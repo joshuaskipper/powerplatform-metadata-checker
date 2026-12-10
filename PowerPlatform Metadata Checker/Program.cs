@@ -92,6 +92,7 @@ using var client = new ServiceClient(
 
 int totalChecked = 0;
 int totalIssues = 0;
+int totalColumnIssues = 0;
 
 //check for connection ref in solution
 bool hasConnRef = false;
@@ -174,11 +175,14 @@ foreach (var record in results.Entities)
         case 10:
             componentName = "Attribute Relationship";
             break;
+        case 20:
+            componentName = "Security Role";
+            break;
         case 24:
             componentName = "Workflow / Flow";
             break;
         case 29:
-            componentName = "Plugin Assembly";
+            componentName = "Workflow / Flow";
             break;
         case 31:
             componentName = "SDK Message Processing Step";
@@ -193,11 +197,23 @@ foreach (var record in results.Entities)
         case 90:
             componentName = componentTypeValue == 80 ? "Model-Driven App" : "Plugin Type";
             break;
+        case 91:
+            componentName = "Plugin Assembly";
+            break;
+        case 92:
+            componentName = "SDK Message Processing Step";
+            break;
         case 200:
             componentName = "Model-Driven App";
             break;
         case 300:
             componentName = "Canvas App";
+            break;
+        case 380:
+            componentName = "Environment Variable Definition";
+            break;
+        case 381:
+            componentName = "Environment Variable Value";
             break;
         case 10088:
             componentName = "Connection Reference";
@@ -340,7 +356,8 @@ foreach (var record in results.Entities)
             string? rawEntityDescription = entityMeta.Description?.UserLocalizedLabel?.Label;
             string entityDescription = string.IsNullOrWhiteSpace(rawEntityDescription) ? "None" : rawEntityDescription;
 
-            var entityReport = new Report { ComponentValue = componentName, Name = entityDisplayName, LogicalName = entityLogicalName, Fix = "OK" };
+            
+            var entityReport = new Report { ComponentValue = componentName, Name = entityDisplayName, LogicalName = entityLogicalName, Fix = "OK", Severity = Severity.Warning };
 
             if (string.IsNullOrWhiteSpace(rawEntityDescription))
             {
@@ -369,10 +386,12 @@ foreach (var record in results.Entities)
                         if (string.IsNullOrWhiteSpace(attrDescription))
                         {
                             Console.ForegroundColor = ConsoleColor.Red;
-                            var columnReport = new Report { ComponentValue = "Column", Name = attrLogicalName, Fix = "Column needs description." };
+                            
+                            var columnReport = new Report { ComponentValue = "Column", Name = attrLogicalName, Fix = "Column needs description.", Severity = Severity.Warning };
                             entityReport.ColumnReport.Add(columnReport);
                             needsReporting = true;
                             totalIssues++;
+                            totalColumnIssues++;
                         }
                         else
                         {
@@ -402,6 +421,210 @@ foreach (var record in results.Entities)
         }
     }
 
+    //environment variable definitions
+    if (componentTypeValue == 380)
+    {
+        try
+        {
+            totalChecked++;
+            Entity envVarDef = client.Retrieve("environmentvariabledefinition", objectId, new ColumnSet("schemaname", "displayname", "description", "defaultvalue"));
+
+            string schemaName = envVarDef.GetAttributeValue<string>("schemaname") ?? "None";
+            string envDisplayName = envVarDef.GetAttributeValue<string>("displayname") ?? "None";
+            string? rawEnvDesc = envVarDef.GetAttributeValue<string>("description");
+            string defaultValue = envVarDef.GetAttributeValue<string>("defaultvalue") ?? "None";
+
+            Console.WriteLine($"Schema Name  : {schemaName}");
+            Console.WriteLine($"Display Name : {envDisplayName}");
+            Console.WriteLine($"Description  : {(string.IsNullOrWhiteSpace(rawEnvDesc) ? "None" : rawEnvDesc)}");
+            Console.WriteLine($"Default Value: {defaultValue}");
+
+            if (string.IsNullOrWhiteSpace(rawEnvDesc))
+            {
+                Reports.Add(new Report
+                {
+                    Name = envDisplayName,
+                    LogicalName = schemaName,
+                    ComponentValue = componentName,
+                    Fix = "Environment Variable Definition needs a description.",
+                    Severity = Severity.Error
+                });
+
+                totalIssues++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error retrieving Environment Variable Definition: {ex.Message}");
+        }
+    }
+
+    //environment variable values
+    if (componentTypeValue == 381)
+    {
+        try
+        {
+            Entity envVarVal = client.Retrieve("environmentvariablevalue", objectId, new ColumnSet("value", "environmentvariabledefinitionid"));
+
+            string valText = envVarVal.GetAttributeValue<string>("value") ?? "None";
+            var defRef = envVarVal.GetAttributeValue<EntityReference>("environmentvariabledefinitionid");
+
+            Console.WriteLine($"Value        : {valText}");
+            Console.WriteLine($"Definition ID: {defRef?.Id.ToString() ?? "None"}");
+
+            Reports.Add(new Report
+            {
+                Name = defRef?.Name ?? objectId.ToString(),
+                LogicalName = objectId.ToString(),
+                ComponentValue = componentName,
+                Fix = "Environment Variable Value included in solution; verify target environment value.",
+                Severity = Severity.Info
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error retrieving Environment Variable Value: {ex.Message}");
+        }
+    }
+
+    //workflows / cloud flows
+    if (componentTypeValue == 29)
+    {
+        try
+        {
+            totalChecked++;
+            Entity workflowMeta = client.Retrieve("workflow", objectId, new ColumnSet("name", "uniquename", "description"));
+
+            string wfName = workflowMeta.GetAttributeValue<string>("name") ?? "None";
+            string wfUniqueName = workflowMeta.GetAttributeValue<string>("uniquename") ?? "None";
+            string? rawWfDesc = workflowMeta.GetAttributeValue<string>("description");
+
+            Console.WriteLine($"Workflow Name  : {wfName}");
+            Console.WriteLine($"Unique Name    : {wfUniqueName}");
+            Console.WriteLine($"Description    : {(string.IsNullOrWhiteSpace(rawWfDesc) ? "None" : rawWfDesc)}");
+
+            if (string.IsNullOrWhiteSpace(rawWfDesc))
+            {
+                Reports.Add(new Report
+                {
+                    Name = wfName,
+                    LogicalName = wfUniqueName,
+                    ComponentValue = componentName,
+                    Fix = "Workflow / Flow needs a description.",
+                    Severity = Severity.Warning
+                });
+
+                totalIssues++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error retrieving Workflow / Flow: {ex.Message}");
+        }
+    }
+
+    //security roles
+    if (componentTypeValue == 20)
+    {
+        try
+        {
+            totalChecked++;
+            Entity roleMeta = client.Retrieve("role", objectId, new ColumnSet("name", "description"));
+
+            string roleName = roleMeta.GetAttributeValue<string>("name") ?? "None";
+            string? rawRoleDesc = roleMeta.GetAttributeValue<string>("description");
+
+            Console.WriteLine($"Role Name  : {roleName}");
+            Console.WriteLine($"Description: {(string.IsNullOrWhiteSpace(rawRoleDesc) ? "None" : rawRoleDesc)}");
+
+            if (string.IsNullOrWhiteSpace(rawRoleDesc))
+            {
+                Reports.Add(new Report
+                {
+                    Name = roleName,
+                    LogicalName = roleName,
+                    ComponentValue = componentName,
+                    Fix = "Security Role needs a description.",
+                    Severity = Severity.Warning
+                });
+
+                totalIssues++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error retrieving Security Role: {ex.Message}");
+        }
+    }
+
+    //plugin assemblies
+    if (componentTypeValue == 91)
+    {
+        try
+        {
+            totalChecked++;
+            Entity assemblyMeta = client.Retrieve("pluginassembly", objectId, new ColumnSet("name", "description"));
+
+            string asmName = assemblyMeta.GetAttributeValue<string>("name") ?? "None";
+            string? rawAsmDesc = assemblyMeta.GetAttributeValue<string>("description");
+
+            Console.WriteLine($"Assembly Name: {asmName}");
+            Console.WriteLine($"Description  : {(string.IsNullOrWhiteSpace(rawAsmDesc) ? "None" : rawAsmDesc)}");
+
+            if (string.IsNullOrWhiteSpace(rawAsmDesc))
+            {
+                Reports.Add(new Report
+                {
+                    Name = asmName,
+                    LogicalName = asmName,
+                    ComponentValue = componentName,
+                    Fix = "Plugin Assembly needs a description.",
+                    Severity = Severity.Error
+                });
+
+                totalIssues++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error retrieving Plugin Assembly: {ex.Message}");
+        }
+    }
+
+    //sdk message processing steps
+    if (componentTypeValue == 92 || componentTypeValue == 31)
+    {
+        try
+        {
+            totalChecked++;
+            Entity stepMeta = client.Retrieve("sdkmessageprocessingstep", objectId, new ColumnSet("name", "description"));
+
+            string stepName = stepMeta.GetAttributeValue<string>("name") ?? "None";
+            string? rawStepDesc = stepMeta.GetAttributeValue<string>("description");
+
+            Console.WriteLine($"Step Name  : {stepName}");
+            Console.WriteLine($"Description: {(string.IsNullOrWhiteSpace(rawStepDesc) ? "None" : rawStepDesc)}");
+
+            if (string.IsNullOrWhiteSpace(rawStepDesc))
+            {
+                Reports.Add(new Report
+                {
+                    Name = stepName,
+                    LogicalName = stepName,
+                    ComponentValue = componentName,
+                    Fix = "SDK Message Processing Step needs a description.",
+                    Severity = Severity.Error
+                });
+
+                totalIssues++;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error retrieving SDK Message Processing Step: {ex.Message}");
+        }
+    }
+
     //connection references
     if (componentTypeValue == 10088)
     {
@@ -425,6 +648,32 @@ foreach (var record in results.Entities)
             Console.WriteLine($"Connection ID                        : {connectionid}");
             Console.WriteLine($"connectionreferenceid                : {connectionreferenceid}");
             Console.WriteLine($"connectionreferencelogicalname       : {connectionreferencelogicalname}");
+
+            if (!string.IsNullOrWhiteSpace(connectionid))
+            {
+                totalChecked++;
+                Reports.Add(new Report
+                {
+                    Name = connDisplayName,
+                    LogicalName = connectionreferencelogicalname,
+                    ComponentValue = componentName,
+                    Fix = "No fix required — bound connection reference detected.",
+                    Severity = Severity.Info
+                });
+
+                totalIssues++;
+            }
+            else
+            {
+                Reports.Add(new Report
+                {
+                    Name = connDisplayName,
+                    LogicalName = connectionreferencelogicalname,
+                    ComponentValue = componentName,
+                    Fix = "Connection Reference present in solution.",
+                    Severity = Severity.Info
+                });
+            }
         }
         catch (Exception ex)
         {
@@ -434,12 +683,15 @@ foreach (var record in results.Entities)
 }
 
 
+
+totalIssues = Reports.Count(r => r.Severity != Severity.Info && r.Fix != "OK") + Reports.Sum(r => r.ColumnReport.Count(c => c.Severity != Severity.Info));
 double gradePercent;
 if (totalChecked > 0)
 {
+    
     gradePercent = ((double)(totalChecked - totalIssues) / totalChecked) * 100.0;
 }
-else 
+else
 {
     gradePercent = 100.0;
 }
@@ -504,6 +756,8 @@ htmlOutput.Append($$"""
         padding-bottom: 10px;
         border-bottom: 1px solid #cbd5e1;
         color: #1e293b;
+        display: flex;
+        justify-content: space-between;
         font-size: 24px;
         font-weight: 700;
       }
@@ -619,11 +873,15 @@ htmlOutput.Append($$"""
       .columnTable tbody tr:last-child td {
         border-bottom: none;
       }
+
+      .endingSummary {
+        text-align: center;
+      }
     </style>
     </head>
     <body>
       <div class="reportContainer">
-        <h1 class="reportTitle">Engineering Review</h1>
+        <h1 class="reportTitle">Engineering Review<span >Grade: {{gradePercent:F1}}%</span></h1>
 
         <table class="summaryTable">
           <tr><td class="summaryTableLabel">Name:</td><td class="summaryTableValue">{{friendlyName}}</td></tr>
@@ -634,9 +892,10 @@ htmlOutput.Append($$"""
 
         <div class="summaryBar">
           <span class="sumError">{{errorCount}} Error(s)</span>
-          <span class="sumWarn">{{warningCount}} Warning(s)</span>
-          <span class="sumInfo">{{infoCount}} Info</span>
-          <span class="sumMeta">{{Reports.Count}} Finding(s)</span>
+          <span class="sumWarn">{{warningCount + totalColumnIssues}} Warning(s)</span>
+          <span class="sumInfo">{{infoCount}} Info(s)</span>
+
+          <span class="sumMeta">{{Reports.Count(r => r.Fix != "OK") + Reports.Sum(r => r.ColumnReport.Count)}} Finding(s)</span>
         </div>
 
       <hr style="border: 1px solid #cbd5e1;">   
@@ -671,7 +930,7 @@ foreach (var item in orderedReport)
             </div>
             <span class="objType">{{item.ComponentValue}}</span>
           </div>
-          <div class="objStatus" style="color: {{severityColor}};">Fix: {{item.Fix}}</div>
+          <div class="objStatus" style="color: {{severityColor}};">{{item.Fix}}</div>
           <div class="objStatus" style="color: {{severityColor}};">Severity: {{item.Severity.ToString()}}</div>
         <div style="margin-bottom: 4px;">
         </div>
@@ -708,6 +967,31 @@ foreach (var item in orderedReport)
     htmlOutput.Append("""
     </div>
     <hr style="border: 0px;">
+    """);
+}
+htmlOutput.Append("""
+    <p class="endingSummary">Summary</p>
+    """);
+htmlOutput.Append($"""
+    <p class="endingSummary">Final Report: {totalIssues} out of {totalChecked} objects need corrections</p>
+    """);
+
+if (errorCount == 0 && warningCount == 0)
+{
+    htmlOutput.Append($"""
+    <p class="endingSummary">All checked components met documentation and ALM standards ({gradePercent:F1}%).</p>
+    """);
+}
+else if (errorCount == 0 && warningCount > 0)
+{
+    htmlOutput.Append($"""
+    <p class="endingSummary">Passed with {warningCount} warning(s) to address for documentation/maintainability ({gradePercent:F1}%).</p>
+    """);
+}
+else if(errorCount > 0)
+{
+    htmlOutput.Append($"""
+    <p class="endingSummary">Action required: {errorCount} error(s) and {warningCount} warning(s) flagged ({gradePercent:F1}%).</p>
     """);
 }
 
