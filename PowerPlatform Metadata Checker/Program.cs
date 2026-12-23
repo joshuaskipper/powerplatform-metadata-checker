@@ -1,4 +1,5 @@
-﻿using Microsoft.PowerPlatform.Dataverse.Client;
+﻿using Microsoft.Identity.Client;
+using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
@@ -10,24 +11,16 @@ using System.Text;
 
 
 
-var connectionString =
-    "AuthType=ClientSecret;" +
-    $"Url={Environment.GetEnvironmentVariable("EnvironmentURL")};" +
-    $"ClientId={Environment.GetEnvironmentVariable("ClientId")};" +
-    $"ClientSecret={Environment.GetEnvironmentVariable("ClientSecret")}";
+//var connectionString =
+//    "AuthType=ClientSecret;" +
+//    $"Url={Environment.GetEnvironmentVariable("EnvironmentURL")};" +
+//    $"ClientId={Environment.GetEnvironmentVariable("ClientId")};" +
+//    $"ClientSecret={Environment.GetEnvironmentVariable("ClientSecret")}";
 
 
-using var client = new ServiceClient(connectionString);
+//using var client = new ServiceClient(connectionString);
 
-bool closeApp = false;
 
-while (!closeApp)
-{
-    Console.Write("Solution Logical Name: ");
-
-    string targetSolutionUniqueName = (Console.ReadLine() ?? string.Empty).Trim().ToLower();
-
-    /*
 
 string clientId = Environment.GetEnvironmentVariable("PublicClientId");
 string environmentUrl = Environment.GetEnvironmentVariable("EnvironmentURL");
@@ -96,11 +89,21 @@ using var client = new ServiceClient(
     new Uri(environmentUrl),
     GetAccessTokenAsync,
     true);
-*/
+
+
+bool closeApp = false;
+
+while (!closeApp)
+{
+    Console.Write("Solution Logical Name: ");
+
+    string targetSolutionUniqueName = (Console.ReadLine() ?? string.Empty).Trim().ToLower();
+
 
     int totalChecked = 0;
     int totalIssues = 0;
     int totalColumnIssues = 0;
+    bool tableNeedsDescription = false;
 
     //check for connection ref in solution
     bool hasConnRef = false;
@@ -438,11 +441,11 @@ using var client = new ServiceClient(
                 if (string.IsNullOrWhiteSpace(rawEntityDescription))
                 {
                     entityReport.Fix = "Table needs description.";
-                    entityReport.Severity = Severity.Warning;
                     needsReporting = true;
-
-                    //totalIssues++;
+                    entityReport.Severity = Severity.Warning;
+                    tableNeedsDescription = true;
                 }
+
 
                 Console.WriteLine($"Entity Logical Name : {entityLogicalName}");
                 Console.WriteLine($"Display Name        : {entityDisplayName}");
@@ -469,6 +472,15 @@ using var client = new ServiceClient(
                                 needsReporting = true;
                                 //totalIssues++;
                                 totalColumnIssues++;
+
+                                entityReport.Severity = Severity.Warning;
+
+                                if (tableNeedsDescription)
+                                {
+                                    entityReport.Fix = "Table/Column has missing descriptions.";
+                                }
+                                
+
                             }
                             else
                             {
@@ -760,8 +772,8 @@ using var client = new ServiceClient(
     }
 
 
-    // count parent issues
-    int parentIssues = Reports.Count(r => r.Severity != Severity.Info && r.Fix != "OK");
+    /// count parent issues
+    int parentIssues = Reports.Count(r => r.Severity != Severity.Info);
 
     // Count child/  column issues
     int columnIssues = Reports.Sum(r => r.ColumnReport.Count(c => c.Severity != Severity.Info));
@@ -773,7 +785,7 @@ using var client = new ServiceClient(
     double gradePercent;
     if (totalChecked > 0)
     {
-        gradePercent = ((double)(totalChecked - totalIssues) / totalChecked) * 100.0;
+        gradePercent = Math.Max(0.0, ((double)(totalChecked - totalIssues) / totalChecked) * 100.0);
     }
     else
     {
@@ -781,18 +793,17 @@ using var client = new ServiceClient(
     }
 
     // counts of other metrics
-    int errorCount = Reports.Count(r => r.Severity == Severity.Error && r.Fix != "OK")
-                   + Reports.Sum(r => r.ColumnReport.Count(c => c.Severity == Severity.Error));
+    int errorCount = Reports.Count(r => r.Severity == Severity.Error)
+        + Reports.Sum(r => r.ColumnReport.Count(c => c.Severity == Severity.Error));
 
-    int warningCount = Reports.Count(r => r.Severity == Severity.Warning && r.Fix != "OK")
+    int warningCount = Reports.Count(r => r.Severity == Severity.Warning)
                      + Reports.Sum(r => r.ColumnReport.Count(c => c.Severity == Severity.Warning));
 
-    int infoCount = Reports.Count(r => r.Severity == Severity.Info);
+    int infoCount = Reports.Count(r => r.Severity == Severity.Info)
+        + Reports.Sum(r => r.ColumnReport.Count(c => c.Severity == Severity.Info));
 
- 
-
-    warningCount += totalColumnIssues;
-
+    
+    totalColumnIssues = columnIssues;
 
     Console.WriteLine();
     Console.WriteLine();
